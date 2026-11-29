@@ -1,4 +1,4 @@
-/**Clase principañ que une la interfaz gráfica (HTML), la lógica matemática y la IA. Gestiona los turnos, 
+/**Clase principal que une la interfaz gráfica (HTML), la lógica matemática y la IA. Gestiona los turnos, 
  * los eventos de usuario (clics) y el flujo de la partida
  */
     
@@ -20,6 +20,18 @@ class Game {
         this.displayMessages = document.querySelector('#mensajes p'); // Elemento donde se mostrarán los mensajes de estado del juego
         this.board = null;
         this.ia = null; 
+
+        //estado para el modo online 
+        this.mode = 'computer'; // 'computer' or 'player'
+        this.api = null; // Instancia de la clase API para el modo online
+        this.nick = null; 
+        this.password = null;
+        this.onlineGameId = null; 
+        this.myColor = null; // 'red' or 'blue'
+        this.onlineTurn = null; // 'red' or 'blue'
+        this.waitingOpponent = false; // true if waiting for opponent's move
+        this.serverSelected = []; // [{row, col}] of the piece selected by the opponent
+        this.btnDraw = document.getElementById('btn-draw'); // Botón de propuesta de empate
     }
     
     loadStatistics() {                                                                                              
@@ -66,6 +78,14 @@ class Game {
     }
 
     Start(size, iaLevel, firstPlayer) {
+
+        /*Asegurar que se cierra cualquier partida online anterior y se restaura el texto del botón de empate*/
+        if(this.api) this.api.closeUpdateStream(); // Cierra el stream de actualizaciones si estaba activo
+        this.mode = 'computer'; // Reinicia el modo a juego contra la IA
+        this.waitingOpponent = false; // Reinicia el estado de espera del oponente
+        this.serverSelected = []; // Reinicia la selección del oponente
+        if(this.btnDraw) this.btnDraw.innerText = 'Propose Draw'; // Reinicia el texto del botón de empate
+
         this.board = new Board(size, document.getElementById('tablero')); // Crea un nuevo tablero de juego con el tamaño especificado y lo asocia al elemento del DOM
         this.ia = new IA(iaLevel); // Crea una nueva instancia de la IA con el nivel de dificultad especificado
         this.turn = firstPlayer; // Establece el primer jugador (1 = rojo, 2 = azul)
@@ -88,8 +108,59 @@ class Game {
         }
     }
 
+    async StartOnline(api, group, nick, password) {
+        if (this.api && this.onlineGameId && this.interactionMode !== 'game_over') {
+            try {
+                await this.api.leave(this.nick, this.password, this.onlineGameId);
+            } catch (error) { /* ignorar si ya estaba cerrada */ }
+            this.api.closeUpdateStream(); 
+        }
+
+        // Inicializae el juego en modo online
+        this.mode = 'player';
+        this.api = api;
+        this.nick = nick;
+        this.password = password;
+        this.onlineGameId = null;
+        this.myColor = null;
+        this.onlineTurn = null;
+        this.waitingOpponent = true;
+        this.serverSelected = [];
+        this.selectedBox = null;
+        this.huffCandidates = [];
+        this.interactionMode = 'select_piece';
+        if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
+
+        //preparar el tablero 
+        this.board = new Board(5, document.getElementById('tablero')); // El tamaño del tablero es fijo a 5x5 para el modo online
+        this.board.generateDashboard();
+        this.refreshScreen();
+
+        try {
+            this.displayMessages.innerText = 'Joining match...';
+            const data = await this.api.join(group, nick, password);
+            this.onlineGameId = data.game;
+            this.displayMessages.innerText = 'Waiting for an opponent...';
+
+            this.api.openUpdateStream(
+                nick,
+                this.onlineGameId,
+                (updateData) => this.handleServerUpdate(updateData),
+                () => {
+                    if (this.interactionMode !== 'game_over') {
+                        this.displayMessages.innerText = 'Connection lost with server.';
+                    }
+                }
+            );
+        } catch (error) {
+            this.waitingOpponent = false;
+            this.interactionMode = 'game_over';
+            this.displayMessages.innerText = `Error joining game: ${error.message}`;
+        }
+    }
+
     refreshScreen() { // Actualiza la visualización del tablero y vincula los eventos de clic a las casillas
-        this.board.drawBoard(this.selectedBox, this.huffCandidates);
+        this.board.drawBoard(this.selectedBox, this.huffCandidates, this.serverSelected);
         this.vinculateEventListeners();
     }
 
@@ -131,7 +202,26 @@ class Game {
     //Máquina de estados para manejar la interacción del usuario con el tablero.
     // Regla del soplo + captura múltiple
     //argumentos: fila en la que se hizo clic, columna en la que se hizo clic y valor de la casilla (0, 1 o 2)
-    handleClickBox(row, col, value) {
+    async handleClickBox(row, col, value) {
+
+        if (this.interactionMode === 'game_over') return;
+
+        //modo online: el servidor valida y ejecuta la jugada. 
+        if(this.mode === 'player') {
+            if(this.waitingOpponent || !this.onlineGameId) return; //si no hay partida activa o se está esperando al oponente, no hacer nada
+
+            try {
+                await this.api.notify(this.nick, this.password, this.onlineGameId, {
+                    row: row,
+                    column: col
+                });
+            } catch (error) {
+                this.displayMessages.innerText = `Error sending move to server: ${error.message}`;
+            }
+
+            return; 
+        }
+
         //comprobar si el juego ha terminado o si es el turno del jugador 2 (ordenador).
         if (this.turn === 2 || this.interactionMode === 'game_over') return;
 
@@ -372,6 +462,8 @@ class Game {
 
     // CONTROLES DE PARTIDA
     skipTurn() { //saltar turno
+
+        if (this.mode === 'player') return;
         if (this.interactionMode === 'game_over' || this.turn === 2) return;
         
         this.selectedBox = null;
@@ -388,9 +480,20 @@ class Game {
         }
     }
 
-    giveUp() {
+    async giveUp() {
+
         if (this.interactionMode === 'game_over') return;
-        
+
+        if (this.mode === 'player') {
+            if (!this.onlineGameId) return;
+            try {
+                await this.api.leave(this.nick, this.password, this.onlineGameId);
+            } catch (error) {
+                this.displayMessages.innerText = `Error leaving match: ${error.message}`;
+            }
+            return;
+        }
+
         this.interactionMode = 'game_over';
         this.selectedBox = null;
         this.visitedPositions = [];
@@ -408,8 +511,19 @@ class Game {
         this.refreshScreen();
     }
 
-    proposeDraw() {
+    async proposeDraw() {
+
         if (this.interactionMode === 'game_over') return;
+
+        if (this.mode === 'player') {
+            if (this.waitingOpponent || !this.onlineGameId) return;
+            try {
+                await this.api.draw(this.nick, this.password, this.onlineGameId);
+            } catch (error) {
+                this.displayMessages.innerText = `Error proposing draw: ${error.message}`;
+            }
+            return;
+        }
         
         this.interactionMode = 'game_over';
         this.selectedBox = null;
@@ -479,5 +593,92 @@ class Game {
             return true;
         }
         return false;
+    }
+
+
+    handleServerUpdate(data) {
+        if (data.error) {
+            this.displayMessages.innerText = `Server error: ${data.error}`;
+            return; 
+        }
+
+        // Actualizar el tablero si llegan piezas
+        if (data.pieces) {
+            this.board.setStateFromServer(data.pieces);
+        }
+
+        // Identificar colores de jugadores y desbloquear la espera
+        if (data.players) {
+            this.waitingOpponent = false;
+            this.myColor = data.players[this.nick] || this.myColor; 
+        }
+
+        // Resaltado de casillas implicadas
+        this.serverSelected = []; 
+
+        if (Array.isArray(data.selected)) {
+            this.serverSelected = [...data.selected];
+        }
+
+        if (data.position) {
+            const exists = this.serverSelected.some(
+                pos => pos.row === data.position.row && pos.column === data.position.column
+            ); 
+            if (!exists) this.serverSelected.push(data.position);
+        }
+
+        if (data.turn) {
+            this.onlineTurn = data.turn;
+        }
+
+        // Comprobar fin de partida
+        if ('winner' in data) {
+            this.api.closeUpdateStream();
+            this.interactionMode = 'game_over';
+            this.waitingOpponent = false;
+            this.onlineGameId = null;
+            if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
+
+            let msg = '';
+            if (data.winner === null) {
+                if (data.acceptedDraw && data.acceptedDraw.length >= 2) {
+                    msg = 'Match ended in a draw by mutual agreement!';
+                } else {
+                    msg = 'Match search cancelled!';
+                }
+            } else if (data.winner === this.nick) {
+                msg = 'Congratulations! You won the match!';
+            } else {
+                msg = `Game Over! ${data.winner} won the match!`;
+            }
+
+            this.displayMessages.innerText = msg;
+            this.gameOverMessage.innerText = msg;
+            this.gameOverModal.showModal();
+            this.refreshScreen();   
+            return;
+        }
+
+        let drawMsg = '';
+        if (Array.isArray(data.acceptedDraw) && data.acceptedDraw.length > 0) {
+            if (data.acceptedDraw.includes(this.nick)) { 
+                drawMsg = ' | Draw proposed. Waiting for opponent to accept.';
+            } else {
+                drawMsg = ' | Opponent proposed a draw. Click "Accept draw" to accept.';
+                if (this.btnDraw) this.btnDraw.innerText = 'Accept draw';
+            }
+        } else {
+            if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
+        }
+
+        // Mostrar turno y color asignado
+        if (this.onlineTurn) {
+            const turnText = this.onlineTurn === this.nick 
+                ? `Your turn (${this.myColor})`
+                : `Opponent's turn (${this.onlineTurn})`;
+            this.displayMessages.innerText = `Your color: ${this.myColor} | ${turnText}${drawMsg}`;
+        }
+
+        this.refreshScreen();
     }
 }
