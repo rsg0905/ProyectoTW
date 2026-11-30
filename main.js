@@ -3,7 +3,8 @@
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Instanciar la partida
     const partida = new Game();
-
+    const api = new ServerAPI();
+    const GROUP = '5';
     // 2. Referencias a la interfaz
     const btnApply = document.getElementById('btn-apply-settings');  // Botón de aplicar configuración
     const btnStart = document.getElementById('btn-start'); // Botón de iniciar partida
@@ -24,8 +25,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutModal = document.getElementById('logout-modal');
     const btnConfirmLogout = document.getElementById('btn-confirm-logout');
     const btnCancelLogout = document.getElementById('btn-cancel-logout');
-
-    let currentUser = null;
+ 
+    //Guarda el usuario actual en sesion para mantenerse durante recargas de página, pero no si se cierra la pestaña
+    let currentUser = sessionStorage.getItem('alquerque_nick');
+    let currentPassword = sessionStorage.getItem('alquerque_password');
+    if (currentUser && currentPassword) {
+        userDisplay.innerText = `User: ${currentUser}`;
+        btnAuth.innerText = 'Log out';
+        btnAuth.classList.add('btn-danger');
+    }
 
     const modalGameOver = document.getElementById('game-over-modal'); // Modal de fin de partida
     // Botón de reinicio de partida dentro del modal
@@ -45,6 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
         selectIA.disabled = isOnline;
         selectTurn.disabled = isOnline;
         selectSize.disabled = isOnline;
+        document.getElementById('btn-pass').disabled = isOnline;  //necesario para evitar confusiones con skip turn
         if (isOnline) {
             selectSize.value = '5'; // El servidor usa tablero 5x5
         }
@@ -59,21 +68,39 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Enviar formulario de Login
-    loginForm.addEventListener('submit', (e) => {
+    loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const nick = inputNick.value.trim();
         const password = inputPassword.value;
+        //Advertencia si se dejan los campos vacíos
+        if (!nick || !password) {
+            document.querySelector('#mensajes p').innerText =
+            'Please imput a username and password';
+            return;
+        }
 
-        if (!nick || !password) return;
+        // Se usa register tanto como registro como login
+        try {
+            await api.register(nick, password);
 
-        // TODO: Conectar aquí con ServerAPI.register(nick, password)
+        } catch (err){
+            document.querySelector('#mensajes p').innerText =
+            `Login error: ${err.message}`;
+             return;
+        }
+
+        //Se guardan las credenciales en sesión y se pasa a la vista 'conectado'
         currentUser = nick;
+        currentPassword = password;
+        sessionStorage.setItem('alquerque_nick', nick);
+        sessionStorage.setItem('alquerque_password', password);
         userDisplay.innerText = `User: ${nick}`;
         btnAuth.innerText = 'Log out';
         btnAuth.classList.add('btn-danger');
 
         loginForm.reset();
         loginModal.close();
+        document.querySelector('#mensajes p').innerText = `Welcome, ${nick}!`; //Muestra un mensaje de bienvenida con el nick
     });
 
     btnCancelLogin.addEventListener('click', () => {
@@ -82,12 +109,33 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Confirmar Logout
-    btnConfirmLogout.addEventListener('click', () => {
+    btnConfirmLogout.addEventListener('click', async () => {
+        // 1. Si una hay partida/espera online, primero se llama a leave y se cierra SSE
+        if (partida.mode === 'player' && partida.onlineGameId) {
+            try {
+                await api.leave(currentUser, currentPassword, partida.onlineGameId);
+            } catch (err) {
+                console.warn('leave failed during logout:', err);
+            }
+            api.closeUpdateStream();
+            partida.onlineGameId = null;
+            partida.waitingOpponent = false;
+            partida.mode = 'computer';
+            partida.interactionMode = 'select_piece';
+        }
+
+        // 2. Limpiar credenciales
         currentUser = null;
+        currentPassword = null;
+        sessionStorage.removeItem('alquerque_nick');
+        sessionStorage.removeItem('alquerque_password');
+
+        // 3. Volver al formulario
         userDisplay.innerText = 'User: Guest';
         btnAuth.innerText = 'Log in';
         btnAuth.classList.remove('btn-danger');
         logoutModal.close();
+        document.querySelector('#mensajes p').innerText = 'You are logged out.';
     });
 
     btnCancelLogout.addEventListener('click', () => {
@@ -114,6 +162,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 3. Arrancar partida al pulsar los botones
     function Start() {
+        const opponent = selectOpponent.value; //Determina si el oponente es la IA u otro jugador
+            if (opponent === 'player') {
+                //comprueba si el usuario está loggeado y manda un mensaje en caso contrario
+                if (!currentUser) {
+                    document.querySelector('#mensajes p').innerText =
+                        'You must log in before playing online.';
+                    return;
+                }
+                // StartOnline se encarga de leave+SSE previos internamente
+                partida.StartOnline(api, GROUP, currentUser, currentPassword);
+                return;
+    }
+
         let size = parseInt(selectSize.value); // Convertir el valor del selector de tamaño a número entero
         let level = selectIA.value; // Nivel de dificultad de la IA
         let firstPlayer = selectTurn.value === 'red' ? 1 : 2; // Determinar el primer jugador (1 = rojo, 2 = azul)
