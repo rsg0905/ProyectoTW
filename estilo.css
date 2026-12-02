@@ -239,6 +239,7 @@ body > h2 {
     position: relative;
     z-index: 2;
 }
+
 #tablero-lineas {
     position: absolute;
     top: 20px;
@@ -247,6 +248,15 @@ body > h2 {
     height: calc(100% - 40px);
     z-index: 1;
     pointer-events: none;
+}
+
+/* Capa Canvas para animaciones de piezas */
+#tablero-canvas {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 10; /* Por encima de las fichas */
+    pointer-events: none; /* Deja pasar los clics al tablero */
 }
 
 /* ---- Casillas ---- */
@@ -619,6 +629,11 @@ dialog h3 {
         left: 14px;
         width: calc(100% - 28px);
         height: calc(100% - 28px);
+    }
+
+    #tablero-canvas {
+        top: 14px;
+        left: 14px;
     }
 
     .logo-text     { font-size: 22px; }
