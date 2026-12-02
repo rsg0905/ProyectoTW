@@ -9,6 +9,8 @@ class Board {
         this.size = size;
         this.state = []; //estado del tablero, representado como una matriz bidimensional (array de arrays)
         this.containerHTML = containerHTML; 
+        this.animations = []; //array para almacenar las animaciones de las fichas (para el canvas)
+        this.animating = false; //indica si hay una animación en curso (para evitar que se solapen)
     }
 
     // GENERACIÓN DINÁMICA DEL TABLERO
@@ -138,6 +140,19 @@ class Board {
          * q tiene z-index: 2. Por eso las líneas se dibujan primero y luego se dibujan las casillas interactivas encima.
         */
 
+        //Crear o actualizar el canvas de animaciones de fichas 
+        let canvas = document.getElementById('tablero-canvas');
+        if(!canvas){
+            canvas = document.createElement('canvas');
+            canvas.id = 'tablero-canvas';
+            this.containerHTML.appendChild(canvas);
+        }
+
+        if(canvas.width !== totalDimension || canvas.height !== totalDimension) {
+            canvas.width = totalDimension;
+            canvas.height = totalDimension;
+        }
+
         // 3. Dibujar las casillas interactivas y las fichas. 
         for(let row = 0; row < this.size; row++){ //recorrer la matriz de arriba abajo y de izquierda a derecha
             for(let col = 0; col < this.size; col++) { 
@@ -157,6 +172,12 @@ class Board {
                     const piece = document.createElement('div');
                     piece.classList.add('blue-piece');
                     box.appendChild(piece);
+                }
+
+                //si una pieza está viajando (animación en curso) hacia esta casilla, ocultamos la del DOM  hasta que llegue
+                const isMovingHere = this.animations.some(a => a.type === 'move' && a.toR === row && a.toC === col);
+                if(isMovingHere && box.firstChild) {
+                    box.firstChild.style.opacity = '0'; // Oculta la ficha mientras se anima
                 }
 
                 // Si esta casilla contiene una pieza del oponente que puede ser soplada,
@@ -282,6 +303,129 @@ class Board {
         }
 
         return pieces;
+    }
+
+    //anima el desplazamiento suave de una ficha desde la casilla (fromR, fromC) hasta la casilla (toR, toC)
+    animateMove(fromR, fromC, toR, toC, player, duration = 260) {
+        this.animations.push({
+            type: 'move', 
+            fromR, fromC, toR, toC,
+            player,
+            startTime: performance.now(),
+            duration
+        });
+        this.startAnimationLoop();
+    }
+
+    //anima el desvanecimiento de una ficha capturada o soplada en la casilla (row, col)
+    animateRemoval(row, col, player, duration = 280) {
+        this.animations.push({
+            type: 'remove', 
+            row, col,
+            player,
+            startTime: performance.now(),
+            duration
+        });
+        this.startAnimationLoop();
+    }
+
+    //dibuja una ficha en el canvas con al mismo aspecto que el CSS
+    drawCanvasPiece(ctx, x, y, player, scale = 1, alpha = 1) {
+        if(scale <= 0 || alpha <= 0) return; //no dibujar 
+
+        const radius = 20 * scale; //radio de la ficha, ajustado por el factor de escala
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+
+        const grad = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.1, x, y, radius);
+
+        if(player === 1) { // ficha roja
+            grad.addColorStop(0, '#ff8080');
+            grad.addColorStop(1, '#cc0000'); 
+        } else { // ficha azul
+            grad.addColorStop(0, '#8080ff');
+            grad.addColorStop(1, '#1d4ed8'); 
+        }
+
+        ctx.fillStyle = grad;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 2;
+        ctx.fill();
+        ctx.restore();
+    }
+
+    startAnimationLoop(){
+        if(this.animating) return; //ya hay un bucle de animación en curso
+        this.animating = true;
+        
+        const step = (now) => {
+            const canvas = document.getElementById('tablero-canvas');
+            if(!canvas) {
+                this.animations = []; //limpiar animaciones pendientes si no hay canvas
+                this.animating = false;
+                return;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height); //limpiar el canvas
+
+            const remaining = []; 
+            const finishedMoves = []; //para almacenar las animaciones de movimiento que han terminado y actualizar el estado del tablero
+
+            for(const anim of this.animations){
+                const t = Math.min((now - anim.startTime) / anim.duration, 1); //progreso de la animación (0 a 1)
+                //curva suave 
+                const ease = 1 - Math.pow(1 - t, 3); //ease-out cubic
+
+                if(anim.type === 'move'){
+                    const startX = anim.fromC * 60 + 30; //posición inicial en pixeles (centro de la casilla)
+                    const startY = anim.fromR * 60 + 30;
+                    const endX = anim.toC * 60 + 30;
+                    const endY = anim.toR * 60 + 30;
+                    
+                    const curX = startX + (endX - startX) * ease; //posición actual interpolada
+                    const curY = startY + (endY - startY) * ease;
+                    this.drawCanvasPiece(ctx, curX, curY, anim.player, 1, 1); //dibujar la ficha en el canvas
+                } else if(anim.type === 'remove'){
+                    const x = anim.col * 60 + 30; //posición de la ficha a eliminar
+                    const y = anim.row * 60 + 30;
+                    this.drawCanvasPiece(ctx, x, y, anim.player, 1 - ease, 1 - ease); //dibujar la ficha con opacidad decreciente
+                }
+
+                if(t < 1){
+                    remaining.push(anim); //la animación sigue en curso
+                } else if(anim.type === 'move'){
+                    finishedMoves.push(anim); //la animación de movimiento ha terminado
+                }
+            }
+
+            this.animations = remaining; //actualizamos la lista de animaciones pendientes
+
+            //mostrar la ficha real del DOM al terminar 
+            if(finishedMoves.length > 0){
+                const grid = document.getElementById('tablero-grid');
+                if(grid){
+                    for(const m of finishedMoves){
+                        const box = grid.children[m.toR * this.size + m.toC];
+                        if(box && box.firstChild){
+                            box.firstChild.style.opacity = '1'; //mostrar la ficha real del DOM
+                        }
+                    }
+                }
+            }
+
+            if(this.animations.length > 0){
+                requestAnimationFrame(step); //continuar el bucle de animación
+            } else {
+                ctx.clearRect(0, 0, canvas.width, canvas.height); //limpiar el canvas al terminar
+                this.animating = false; //no hay más animaciones pendientes
+            }
+        };
+
+        requestAnimationFrame(step); //iniciar el bucle de animación
+
     }
 
 }

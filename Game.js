@@ -199,16 +199,22 @@ class Game {
     executeMove(fromR, fromC, toR, toC, player) {
         this.board.state[toR][toC] = player;
         this.board.state[fromR][fromC] = 0;
+        this.board.animateMove(fromR, fromC, toR, toC, player);
     }
 
     // Mueve la ficha y retira la pieza saltada
     executeJump(fromR, fromC, toR, toC, player) {
-        this.executeMove(fromR, fromC, toR, toC, player);
         const midR = fromR + (toR - fromR) / 2;
         const midC = fromC + (toC - fromC) / 2;
-        this.board.state[midR][midC] = 0;
-    }
+        const capturedPlayer = this.board.state[midR][midC];
 
+        this.executeMove(fromR, fromC, toR, toC, player);
+        this.board.state[midR][midC] = 0;
+
+        if (capturedPlayer) {
+            this.board.animateRemoval(midR, midC, capturedPlayer);
+        }
+    }
 
     //Máquina de estados para manejar la interacción del usuario con el tablero.
     // Regla del soplo + captura múltiple
@@ -243,6 +249,7 @@ class Game {
             //de la pieza que se acaba de clicar coincidan con alguna de las coordenadas guardadas en la lista de piezas sopables. Si coincide, se permite el soplo.
             let isHuffable = this.huffCandidates.some(p => p.row === row && p.col === col);
             if (isHuffable) {
+                this.board.animateRemoval(row, col, 2); //anima la desaparición de la pieza soplada
                 this.board.state[row][col] = 0;  //borrar la pieza soplada del tablero
                 this.huffCandidates = []; // Limpiar la lista de piezas sopables
                 this.selectedBox = null; // Resetea la selección de la pieza
@@ -411,6 +418,7 @@ class Game {
         }
 
         if (jugada.type === 'huff') {
+            this.board.animateRemoval(jugada.piece.row, jugada.piece.col, 1); //anima desaparición de la pieza soplada
             this.board.state[jugada.piece.row][jugada.piece.col] = 0;
             this.huffCandidates = [];
             this.displayMessages.innerText = "Computer huffed one of your pieces!";
@@ -616,7 +624,33 @@ class Game {
 
         //actualizar matriz de piezas si viene en el mensaje
         if (data.pieces) {
+            const prevState = this.board.state.map (r => [...r]); //guardar estado previo para detectar cambios
             this.board.setStateFromServer(data.pieces);
+
+            if (prevState.length === this.board.size) {
+                const origin = (Array.isArray(data.selected) && data.selected.length >= 2)
+                    ? data.selected[0] : null;
+                const dest = (Array.isArray(data.selected) && data.selected.length >= 2)
+                    ? data.selected[data.selected.length - 1] : null;
+
+                if (origin && dest) {
+                    const movedPlayer = this.board.state[dest.row][dest.column];
+                    if (movedPlayer) {
+                        this.board.animateMove(origin.row, origin.column, dest.row, dest.column, movedPlayer);
+                    }
+                }
+                for (let r = 0; r < this.board.size; r++) {
+                    for (let c = 0; c < this.board.size; c++) {
+                        const wasPiece = prevState[r][c];
+                        const isNowEmpty = this.board.state[r][c] === 0;
+                        const isOrigin = origin && origin.row === r && origin.column === c;
+                        if (wasPiece !== 0 && isNowEmpty && !isOrigin) {
+                            this.board.animateRemoval(r, c, wasPiece);
+                        }
+                    }
+                }
+            }
+
         }
 
         //guardar el color asignado a nuestro usuario y salir del modo de espera
