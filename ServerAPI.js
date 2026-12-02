@@ -1,11 +1,14 @@
+/**Clase que se encarga de la comunicación con el servidor del juego para el modo online (peticiones POST y eventos SSE).
+ */
+
 class ServerAPI {
-    constructor(baseUrl = 'http://twserver.alunos.dcc.fc.up.pt') {                                                  
-        this.baseUrl = baseUrl;
-        this.eventSource = null; // Guardará la conexión SSE activa de "update"
+    constructor(baseUrl = 'http://twserver.alunos.dcc.fc.up.pt') {
+        this.baseUrl = baseUrl; //dirección base del servidor
+        this.eventSource = null; //referencia a la conexión de actualizaciones en tiempo real
     }
-                                                                                                                        
-    // Método genérico para todas las peticiones POST con JSON                                                      
-    async post(endpoint, payload) {                                                                                 
+
+    //función auxiliar para enviar peticiones POST en formato JSON
+    async post(endpoint, payload) {
         const response = await fetch(`${this.baseUrl}/${endpoint}`, {
             method: 'POST',
             headers: {
@@ -13,9 +16,9 @@ class ServerAPI {
             },
             body: JSON.stringify(payload)
         });
-                                                                                                                        
-        // Leemos como texto primero por si el servidor devuelve cuerpo vacío                                       
-        const text = await response.text();                                                                         
+
+        //leer el cuerpo como texto primero por si llega vacío
+        const text = await response.text();
         let data = {};
         if (text) {
             try {
@@ -24,80 +27,78 @@ class ServerAPI {
                 data = { error: text };
             }
         }
-  
-        // Según el PDF, si el estado HTTP es distinto de 200, viene la propiedad "error"
+
+        //si el servidor devuelve un código de error o un mensaje de error, lanzamos excepción
         if (!response.ok) {
             throw new Error(data.error || `Server error (HTTP ${response.status})`);
         }
-  
-        // Por seguridad, también comprobamos si viniera "error" con HTTP 200
+
         if (data.error) {
             throw new Error(data.error);
         }
-  
+
         return data;
     }
 
-    // Registra un usuario nuevo o verifica la contraseña si ya existe
+    //registro e inicio de sesión del jugador
     async register(nick, password) {
         return this.post('register', { nick, password });
     }
-  
-    // Une al jugador a una partida del grupo indicado. Devuelve { game }
+
+    //buscar o unirse a una partida del grupo indicado
     async join(group, nick, password) {
         return this.post('join', { group, nick, password });
     }
-  
-    // Abandona la espera o se rinde en la partida activa
+
+    //abandonar la búsqueda o rendirse durante la partida
     async leave(nick, password, game) {
         return this.post('leave', { nick, password, game });
     }
-  
-    // Propone o acepta un empate en cualquier momento de la partida                                                
-    async draw(nick, password, game) {                                                                              
-        return this.post('draw', { nick, password, game });                                                         
-    }                                                                                                               
-                                                                                                                        
-    // Notifica al servidor una posición { row, column } que participa en una jugada                                
-    async notify(nick, password, game, position) {                                                                  
-        return this.post('notify', { nick, password, game, position });                                             
-    }                                                                                                               
-                                                                                                                        
-    // Obtiene el top 10 de jugadores del grupo. Devuelve { ranking: [...] }                                        
-    async ranking(group) {                                                                                          
-        return this.post('ranking', { group });                                                                     
+
+    //proponer o aceptar empate
+    async draw(nick, password, game) {
+        return this.post('draw', { nick, password, game });
     }
 
-    // Abre el canal SSE (GET /update?nick=...&game=...) para recibir eventos de la partida                         
-    openUpdateStream(nick, game, onMessage, onError) {                                                              
-        // Si hubiera una conexión anterior abierta, la cerramos primero para no duplicar eventos                   
-        this.closeUpdateStream();                                                                                   
-                                                                                                                        
-        // URLSearchParams codifica automáticamente los parámetros en formato urlencoded                            
-        const params = new URLSearchParams({ nick, game });                                                         
-        const url = `${this.baseUrl}/update?${params.toString()}`;                                                  
-                                                                                                                        
-        this.eventSource = new EventSource(url);                                                                    
-                                                                                                                        
-        this.eventSource.onmessage = (event) => {                                                                   
-            try {                                                                                                   
-                const data = JSON.parse(event.data);                                                                
-                if (onMessage) onMessage(data);                                                                     
-            } catch (error) {                                                                                       
-                console.error('Error al parsear evento SSE:', error, event.data);                                   
-            }                                                                                                       
-        };                                                                                                          
-                                                                                                                        
-        this.eventSource.onerror = (event) => {                                                                     
-            if (onError) onError(event);                                                                            
-        };                                                                                                          
-    }                                                                                                               
-                                                                                                                    
-    // Cierra el canal SSE (obligatorio al terminar cada partida)                                                   
-    closeUpdateStream() {                                                                                           
-        if (this.eventSource) {                                                                                     
-            this.eventSource.close();                                                                               
-            this.eventSource = null;                                                                                
-        }                                                                                                           
-    }                                                                                                               
+    //enviar al servidor la casilla pulsada {row, column}
+    async notify(nick, password, game, position) {
+        return this.post('notify', { nick, password, game, position });
+    }
+
+    //pedir la tabla de clasificación del grupo
+    async ranking(group) {
+        return this.post('ranking', { group });
+    }
+
+    //abrir conexión EventSource (GET) para ir recibiendo el estado de la partida
+    openUpdateStream(nick, game, onMessage, onError) {
+        //cerrar stream anterior si quedaba alguno abierto
+        this.closeUpdateStream();
+
+        const params = new URLSearchParams({ nick, game });
+        const url = `${this.baseUrl}/update?${params.toString()}`;
+
+        this.eventSource = new EventSource(url);
+
+        this.eventSource.onmessage = (event) => {
+            try {
+                const data = JSON.parse(event.data);
+                if (onMessage) onMessage(data);
+            } catch (error) {
+                console.error('Error parseando datos de update:', error);
+            }
+        };
+
+        this.eventSource.onerror = (event) => {
+            if (onError) onError(event);
+        };
+    }
+
+    //cerrar la conexión EventSource al acabar la partida
+    closeUpdateStream() {
+        if (this.eventSource) {
+            this.eventSource.close();
+            this.eventSource = null;
+        }
+    }
 }

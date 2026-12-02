@@ -13,78 +13,86 @@ class Game {
         this.gameOverModal = document.getElementById('game-over-modal'); //dialog de fin de partida
         this.gameOverMessage = document.getElementById('game-over-message'); //párrafo dentro del dialog que mostrará el mensaje de fin de partida
 
-        this.STORAGE_KEY = 'alquerque_local_stats';                                                                         
-        this.statistics = this.loadStatistics();                                                                            
-        this.updateStatisticsUI(); 
+        this.STORAGE_KEY = 'alquerque_local_stats'; //clave para guardar las puntuaciones locales en el navegador
+        this.statistics = this.loadStatistics(); //cargar estadísticas guardadas o iniciar a 0
+        this.updateStatisticsUI(); //mostrar las estadísticas en la tabla nada más abrir la web
 
         this.displayMessages = document.querySelector('#mensajes p'); // Elemento donde se mostrarán los mensajes de estado del juego
         this.board = null;
         this.ia = null; 
 
-        //estado para el modo online 
-        this.mode = 'computer'; // 'computer' or 'player'
-        this.api = null; // Instancia de la clase API para el modo online
+        //propiedades para gestionar las partidas en modo online
+        this.mode = 'computer'; // 'computer' o 'player'
+        this.api = null; // instancia de ServerAPI
         this.nick = null; 
         this.password = null;
-        this.onlineGameId = null; 
-        this.myColor = null; // 'red' or 'blue'
-        this.onlineTurn = null; // 'red' or 'blue'
-        this.waitingOpponent = false; // true if waiting for opponent's move
-        this.serverSelected = []; // [{row, col}] of the piece selected by the opponent
-        this.btnDraw = document.getElementById('btn-draw'); // Botón de propuesta de empate
+        this.onlineGameId = null; // identificador hash de la partida en el servidor
+        this.myColor = null; // color asignado por el servidor ('Red' o 'Blue')
+        this.onlineTurn = null; // nick del jugador que tiene el turno
+        this.waitingOpponent = false; // indica si estamos en la cola esperando rival
+        this.serverSelected = []; // casillas resaltadas de la última jugada recibida
+        this.btnDraw = document.getElementById('btn-draw'); // botón de propuesta de empate
     }
     
-    loadStatistics() {                                                                                              
-        const defaultStats = {                                                                                      
-            3: { wins: 0, losses: 0 },                                                                              
-            5: { wins: 0, losses: 0 }                                                                               
-        };                                                                                                          
-                                                                                                                        
-        try {                                                                                                       
-            const rawData = localStorage.getItem(this.STORAGE_KEY);                                                 
-            if (!rawData) {                                                                                         
-                return defaultStats;                                                                                
-            }                                                                                                       
-                                                                                                                        
-            const parsed = JSON.parse(rawData);                                                                     
-                                                                                                                        
-            // Verificamos que tenga la estructura esperada para 3x3 y 5x5                                          
-            if (parsed && parsed[3] && parsed[5]) {                                                                 
-                return parsed;                                                                                      
-            }                                                                                                       
-        } catch (error) {                                                                                           
-            console.warn('No se pudieron leer las estadísticas de localStorage:', error);                           
-        }                                                                                                           
-                                                                                                                        
-        return defaultStats;                                                                                        
+    //recupera las estadísticas contra la IA guardadas en localStorage
+    loadStatistics() {
+        const defaultStats = {
+            3: { wins: 0, losses: 0 },
+            5: { wins: 0, losses: 0 }
+        };
+
+        try {
+            const rawData = localStorage.getItem(this.STORAGE_KEY);
+            if (!rawData) {
+                return defaultStats; //si aún no hay datos guardados empezamos desde cero
+            }
+
+            const parsed = JSON.parse(rawData);
+
+            //comprobar que existen los registros de ambos tamaños de tablero
+            if (parsed && parsed[3] && parsed[5]) {
+                return parsed;
+            }
+        } catch (error) {
+            console.warn('Error leyendo estadísticas locales:', error);
+        }
+
+        return defaultStats;
     }
 
-    saveStatistics() {                                                                                              
-        try {                                                                                                       
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.statistics));                                
-        } catch (error) {                                                                                           
-            console.warn('No se pudieron guardar las estadísticas en localStorage:', error);                        
-        }                                                                                                           
+    //guarda el objeto de estadísticas en localStorage convertido a texto JSON
+    saveStatistics() {
+        try {
+            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.statistics));
+        } catch (error) {
+            console.warn('Error guardando estadísticas locales:', error);
+        }
     }
 
-    updateStatisticsUI() {                                                                                          
-        for (const size of [3, 5]) {                                                                                
-            const winsCell = document.getElementById(`wins-${size}`);                                               
-            const lossesCell = document.getElementById(`losses-${size}`);                                           
-                                                                                                                        
-            if (winsCell) winsCell.innerText = this.statistics[size].wins;                                          
-            if (lossesCell) lossesCell.innerText = this.statistics[size].losses;                                    
-        }                                                                                                           
+    //actualiza los contadores de victorias y derrotas en la tabla HTML
+    updateStatisticsUI() {
+        for (const size of [3, 5]) {
+            const winsCell = document.getElementById(`wins-${size}`);
+            const lossesCell = document.getElementById(`losses-${size}`);
+
+            if (winsCell) winsCell.innerText = this.statistics[size].wins;
+            if (lossesCell) lossesCell.innerText = this.statistics[size].losses;
+        }
     }
 
     Start(size, iaLevel, firstPlayer) {
-
-        /*Asegurar que se cierra cualquier partida online anterior y se restaura el texto del botón de empate*/
-        if(this.api) this.api.closeUpdateStream(); // Cierra el stream de actualizaciones si estaba activo
-        this.mode = 'computer'; // Reinicia el modo a juego contra la IA
-        this.waitingOpponent = false; // Reinicia el estado de espera del oponente
-        this.serverSelected = []; // Reinicia la selección del oponente
-        if(this.btnDraw) this.btnDraw.innerText = 'Propose Draw'; // Reinicia el texto del botón de empate
+        //si veníamos de una partida o búsqueda online, salir limpiamente y cerrar conexión
+        if (this.api) {
+            if (this.onlineGameId && this.interactionMode !== 'game_over') {
+                this.api.leave(this.nick, this.password, this.onlineGameId).catch(() => {});
+            }
+            this.api.closeUpdateStream();
+        }
+        this.onlineGameId = null;
+        this.mode = 'computer'; // modo juego local contra la IA
+        this.waitingOpponent = false;
+        this.serverSelected = [];
+        if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw'; // restaurar texto del botón de empate
 
         this.board = new Board(size, document.getElementById('tablero')); // Crea un nuevo tablero de juego con el tamaño especificado y lo asocia al elemento del DOM
         this.ia = new IA(iaLevel); // Crea una nueva instancia de la IA con el nivel de dificultad especificado
@@ -109,14 +117,17 @@ class Game {
     }
 
     async StartOnline(api, group, nick, password) {
-        if (this.api && this.onlineGameId && this.interactionMode !== 'game_over') {
-            try {
-                await this.api.leave(this.nick, this.password, this.onlineGameId);
-            } catch (error) { /* ignorar si ya estaba cerrada */ }
-            this.api.closeUpdateStream(); 
+        //si ya había una partida online abierta o en espera, abandonarla antes de crear otra
+        if (this.api) {
+            if (this.onlineGameId && this.interactionMode !== 'game_over') {
+                try {
+                    await this.api.leave(this.nick, this.password, this.onlineGameId);
+                } catch (error) { /* si ya había terminado en el servidor no pasa nada */ }
+            }
+            this.api.closeUpdateStream();
         }
 
-        // Inicializae el juego en modo online
+        //inicializar variables del modo online
         this.mode = 'player';
         this.api = api;
         this.nick = nick;
@@ -596,24 +607,25 @@ class Game {
     }
 
 
+    //procesa los mensajes que llegan del servidor mediante Server-Sent Events (update)
     handleServerUpdate(data) {
         if (data.error) {
             this.displayMessages.innerText = `Server error: ${data.error}`;
             return; 
         }
 
-        // Actualizar el tablero si llegan piezas
+        //actualizar matriz de piezas si viene en el mensaje
         if (data.pieces) {
             this.board.setStateFromServer(data.pieces);
         }
 
-        // Identificar colores de jugadores y desbloquear la espera
+        //guardar el color asignado a nuestro usuario y salir del modo de espera
         if (data.players) {
             this.waitingOpponent = false;
             this.myColor = data.players[this.nick] || this.myColor; 
         }
 
-        // Resaltado de casillas implicadas
+        //guardar casillas implicadas en el último movimiento para resaltarlas en el tablero
         this.serverSelected = []; 
 
         if (Array.isArray(data.selected)) {
@@ -631,7 +643,7 @@ class Game {
             this.onlineTurn = data.turn;
         }
 
-        // Comprobar fin de partida
+        //comprobar si el servidor indica que la partida ha terminado (victoria, derrota, empate o búsqueda cancelada)
         if ('winner' in data) {
             this.api.closeUpdateStream();
             this.interactionMode = 'game_over';
@@ -659,6 +671,7 @@ class Game {
             return;
         }
 
+        //gestionar avisos cuando alguno de los jugadores propone empate
         let drawMsg = '';
         if (Array.isArray(data.acceptedDraw) && data.acceptedDraw.length > 0) {
             if (data.acceptedDraw.includes(this.nick)) { 
@@ -671,7 +684,7 @@ class Game {
             if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
         }
 
-        // Mostrar turno y color asignado
+        //mostrar en el panel de mensajes nuestro color y de quién es el turno
         if (this.onlineTurn) {
             const turnText = this.onlineTurn === this.nick 
                 ? `Your turn (${this.myColor})`

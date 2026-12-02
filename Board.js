@@ -37,11 +37,11 @@ class Board {
         }
     }
 
-    //método para convertir el formato del servidor (red, blue, null) a los números (1,2,0) que usa la clase Board.
+    //convierte la matriz recibida del servidor ("Red", "Blue", null) a los valores numéricos (1, 2, 0) del tablero
     setStateFromServer(pieces) {
-        if(!Array.isArray(pieces) || pieces.length === 0) return; //si no es un array o está vacío, no hacemos nada
+        if(!Array.isArray(pieces) || pieces.length === 0) return;
 
-        this.size = pieces.length; //el tamaño del tablero es el tamaño del array recibido
+        this.size = pieces.length;
         this.state = pieces.map(row => {
             return row.map(cell => {
                 if(cell === 'Red') return 1; // ficha roja
@@ -53,7 +53,7 @@ class Board {
 
 
     //DIBUJAR EL TABLERO DE MANERA DINÁMICA: se encarga de crear la estructura visual del tablero y las fichas según el estado actual del juego.
-    //recibe los datos visuales desde la clase juego: checkboxTicked (casilla seleccionada) y huffCandidates (fichas que pueden ser sopladas)
+    //recibe los datos visuales desde la clase juego: checkboxTicked (casilla seleccionada), huffCandidates (fichas soplables) y serverSelected (última jugada online)
     drawBoard(checkboxTicked, huffCandidates, serverSelected = []) {
         const oldGrid = document.getElementById('tablero-grid'); // Referencia al contenedor CSS de las casillas (intersecciones)
         const oldSvg = document.getElementById('tablero-lineas'); // Referencia al SVG que dibuja las líneas (vectores que conectan las casillas)
@@ -138,17 +138,6 @@ class Board {
          * q tiene z-index: 2. Por eso las líneas se dibujan primero y luego se dibujan las casillas interactivas encima.
         */
 
-        if(serverSelected && serverSelected.some(pos => pos.row === row && pos.col === col)) {
-            box.classList.add('server-selected'); // Añadimos la clase para resaltar la casilla seleccionada por el servidor
-        }
-
-        if(checkboxTicked && checkboxTicked.row === row && checkboxTicked.col === col) {
-            box.style.backgroundColor = 'rgba(255,255,0,0.5)'; // Resaltamos la casilla seleccionada con un color amarillo semitransparente
-            box.style.borderRadius = '50%'; // Hacemos que la casilla resaltada sea circular
-        }
-
-        id.appendChild(box); // Añadimos la casilla al contenedor CSS del tablero (grid)
-
         // 3. Dibujar las casillas interactivas y las fichas. 
         for(let row = 0; row < this.size; row++){ //recorrer la matriz de arriba abajo y de izquierda a derecha
             for(let col = 0; col < this.size; col++) { 
@@ -177,6 +166,11 @@ class Board {
                     //la casilla recibe la clase huffable para que se vea resaltada con un borde amarillo (definido en CSS)
                     box.classList.add('huffable');
                     /**En el CSS, .huffable .red-piece, .huffable .blue-piece pone un borde amarillo y un brillo a la ficha de dentro. */
+                }
+
+                //resaltar las casillas implicadas en la jugada recibida del servidor (modo online)
+                if(serverSelected && serverSelected.some(pos => pos.row === row && (pos.column === col || pos.col === col))) {
+                    box.classList.add('server-selected');
                 }
 
                 //Resaltar la casilla seleccionada 

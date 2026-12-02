@@ -132,8 +132,10 @@
     <!-- Clasificaciones (Panel superpuesto oculto por defecto)-->
     <dialog id="ratings">
         <h2>Rankings</h2>
-        <p>Your local match statistics against the computer:</p>
-        <table id="rankings-table">
+
+        <h3>Local (vs Computer)</h3>
+        <p>Your local match statistics saved in this browser:</p>
+        <table id="rankings-table" class="rankings-table">
             <thead>
             <tr>
                 <th>Board Size</th>
@@ -154,8 +156,23 @@
             </tr>
             </tbody>
         </table>
-        <br>
-        <button id="close-rankings">Close</button>
+
+        <h3>Online (Top 10 - Group 5)</h3>
+        <p id="online-rankings-status">Loading online rankings...</p>
+        <table id="online-rankings-table" class="rankings-table">
+            <thead>
+            <tr>
+                <th>#</th>
+                <th>Player</th>
+                <th>Games</th>
+                <th>Victories</th>
+            </tr>
+            </thead>
+            <tbody id="online-rankings-body">
+            </tbody>
+        </table>
+
+        <button type="button" id="close-rankings">Close</button>
     </dialog>
 
     <!-- Panel de Fin de Partida -->

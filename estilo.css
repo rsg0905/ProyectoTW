@@ -487,6 +487,8 @@ dialog {
     padding: 24px 26px;
     max-width: 560px;
     width: calc(100% - 40px);
+    max-height: 85vh;
+    overflow-y: auto;
     box-shadow: 0 20px 50px rgba(11, 61, 92, 0.3);
     color: #1a0a0a;
     font-family: inherit;
@@ -521,22 +523,28 @@ dialog button {
 }
 
 
-/* ---- Rankings Table ---- */
-#rankings-table {
+/* ---- Rankings Tables ---- */
+dialog h3 {
+    margin: 18px 0 6px 0;
+    font-size: 0.92rem;
+    color: #145f8c;
+}
+
+.rankings-table {
     width: 100%;
     text-align: center;
     border-collapse: collapse;
-    margin-top: 12px;
+    margin-top: 8px;
     font-size: 0.9rem;
 }
 
-#rankings-table th,
-#rankings-table td {
+.rankings-table th,
+.rankings-table td {
     border: 1px solid #d5e3ea;
-    padding: 10px;
+    padding: 9px 10px;
 }
 
-#rankings-table th {
+.rankings-table th {
     background-color: #f5fafc;
     color: #0b3d5c;
     font-weight: 700;
@@ -545,8 +553,13 @@ dialog button {
     font-size: 0.75rem;
 }
 
-#rankings-table tbody tr:nth-child(even) {
+.rankings-table tbody tr:nth-child(even) {
     background-color: #f8fbfd;
+}
+
+.rankings-table tbody tr.current-user-row {
+    background-color: #e0f2fe;
+    font-weight: 700;
 }
 
 

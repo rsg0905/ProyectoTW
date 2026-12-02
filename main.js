@@ -1,10 +1,10 @@
 /**Archivo de inicialización que arranca la aplicación. Se encarga de gestionar la configuración inicial y los eventos de la interfaz. */
 
 document.addEventListener('DOMContentLoaded', () => {
-    // 1. Instanciar la partida
+    // 1. Instanciar la partida y el cliente del servidor
     const partida = new Game();
     const api = new ServerAPI();
-    const GROUP = '5';
+    const GROUP = 5; // número de grupo para las partidas online y el ranking
     // 2. Referencias a la interfaz
     const btnApply = document.getElementById('btn-apply-settings');  // Botón de aplicar configuración
     const btnStart = document.getElementById('btn-start'); // Botón de iniciar partida
@@ -47,17 +47,19 @@ document.addEventListener('DOMContentLoaded', () => {
         modalGameOver.close();
     };
     
-    // Activar/desactivar opciones según el modo de juego
-    selectOpponent.addEventListener('change', () => {
+    // Activar/desactivar selectores según si se juega contra la IA o contra otro jugador
+    function updateConfigControls() {
         const isOnline = selectOpponent.value === 'player';
         selectIA.disabled = isOnline;
         selectTurn.disabled = isOnline;
         selectSize.disabled = isOnline;
-        document.getElementById('btn-pass').disabled = isOnline;  //necesario para evitar confusiones con skip turn
+        document.getElementById('btn-pass').disabled = isOnline; //en modo online no existe saltar turno
         if (isOnline) {
-            selectSize.value = '5'; // El servidor usa tablero 5x5
+            selectSize.value = '5'; // el servidor trabaja siempre con tablero 5x5
         }
-    });
+    }
+
+    selectOpponent.addEventListener('change', updateConfigControls);
 
     btnAuth.addEventListener('click', () => {
         if (!currentUser) {
@@ -75,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
         //Advertencia si se dejan los campos vacíos
         if (!nick || !password) {
             document.querySelector('#mensajes p').innerText =
-            'Please imput a username and password';
+                'Please input a username and password.';
             return;
         }
 
@@ -108,33 +110,40 @@ document.addEventListener('DOMContentLoaded', () => {
         loginModal.close();
     });
 
-    // Confirmar Logout
+    // Confirmar cierre de sesión
     btnConfirmLogout.addEventListener('click', async () => {
-        // 1. Si una hay partida/espera online, primero se llama a leave y se cierra SSE
-        if (partida.mode === 'player' && partida.onlineGameId) {
+        const wasOnline = partida.mode === 'player';
+
+        //si había una partida o búsqueda online en curso, abandonarla y cerrar la conexión
+        if (wasOnline && partida.onlineGameId) {
             try {
                 await api.leave(currentUser, currentPassword, partida.onlineGameId);
             } catch (err) {
-                console.warn('leave failed during logout:', err);
+                console.warn('Error al salir de la partida en logout:', err);
             }
             api.closeUpdateStream();
             partida.onlineGameId = null;
             partida.waitingOpponent = false;
-            partida.mode = 'computer';
-            partida.interactionMode = 'select_piece';
         }
 
-        // 2. Limpiar credenciales
+        //borrar credenciales guardadas en la sesión
         currentUser = null;
         currentPassword = null;
         sessionStorage.removeItem('alquerque_nick');
         sessionStorage.removeItem('alquerque_password');
 
-        // 3. Volver al formulario
+        //volver a mostrar estado de invitado
         userDisplay.innerText = 'User: Guest';
         btnAuth.innerText = 'Log in';
         btnAuth.classList.remove('btn-danger');
         logoutModal.close();
+
+        //si estaba en modo online, volver al modo contra la IA para dejar un tablero válido
+        if (wasOnline) {
+            selectOpponent.value = 'computer';
+            updateConfigControls();
+            Start();
+        }
         document.querySelector('#mensajes p').innerText = 'You are logged out.';
     });
 
@@ -148,7 +157,63 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('close-instructions').onclick = () => dialogInstructions.close(); // Botón de cerrar instrucciones
 
     const dialogRatings = document.getElementById('ratings'); //dialog de puntuaciones
-    document.getElementById('btn-ratings').onclick = () => dialogRatings.showModal(); // Botón de abrir puntuaciones
+    const onlineRankingsStatus = document.getElementById('online-rankings-status');
+    const onlineRankingsTable = document.getElementById('online-rankings-table');
+    const onlineRankingsBody = document.getElementById('online-rankings-body');
+
+    //consulta al servidor el top 10 del grupo y rellena la tabla online en el DOM
+    async function loadOnlineRanking() {
+        onlineRankingsBody.innerHTML = ''; //vaciar filas anteriores
+        onlineRankingsStatus.style.display = 'block';
+        onlineRankingsStatus.innerText = 'Loading online rankings...';
+        onlineRankingsTable.style.display = 'none';
+
+        try {
+            const data = await api.ranking(GROUP);
+            const list = Array.isArray(data.ranking) ? data.ranking : [];
+
+            if (list.length === 0) {
+                onlineRankingsStatus.innerText = 'No online matches recorded for this group yet.';
+                return;
+            }
+
+            //crear una fila por cada jugador recibido (máximo 10, ya vienen ordenados por victorias)
+            list.forEach((entry, index) => {
+                const row = document.createElement('tr');
+                if (currentUser && entry.nick === currentUser) {
+                    row.classList.add('current-user-row'); //resaltar nuestra fila si estamos en el top 10
+                }
+
+                const posCell = document.createElement('td');
+                posCell.innerText = index + 1;
+
+                const nickCell = document.createElement('td');
+                nickCell.innerText = entry.nick;
+
+                const gamesCell = document.createElement('td');
+                gamesCell.innerText = entry.games;
+
+                const victoriesCell = document.createElement('td');
+                victoriesCell.innerText = entry.victories;
+
+                row.appendChild(posCell);
+                row.appendChild(nickCell);
+                row.appendChild(gamesCell);
+                row.appendChild(victoriesCell);
+                onlineRankingsBody.appendChild(row);
+            });
+
+            onlineRankingsStatus.style.display = 'none';
+            onlineRankingsTable.style.display = 'table';
+        } catch (err) {
+            onlineRankingsStatus.innerText = `Could not load online rankings: ${err.message}`;
+        }
+    }
+
+    document.getElementById('btn-ratings').onclick = () => {
+        dialogRatings.showModal(); //abrir panel de clasificaciones
+        loadOnlineRanking(); //actualizar ranking del servidor cada vez que se abre
+    };
     document.getElementById('close-rankings').onclick = () => dialogRatings.close(); // Botón de cerrar puntuaciones
 
     // 3. Controles de la partida (Botones in-game)
@@ -160,20 +225,20 @@ document.addEventListener('DOMContentLoaded', () => {
     btnPass.onclick = () => partida.skipTurn(); // Llama al método de pasar turno en la partida
     btnGiveUp.onclick = () => partida.giveUp(); // Llama al método de rendirse en la partida
 
-    // 3. Arrancar partida al pulsar los botones
+    // 4. Arrancar partida según la configuración seleccionada
     function Start() {
-        const opponent = selectOpponent.value; //Determina si el oponente es la IA u otro jugador
-            if (opponent === 'player') {
-                //comprueba si el usuario está loggeado y manda un mensaje en caso contrario
-                if (!currentUser) {
-                    document.querySelector('#mensajes p').innerText =
-                        'You must log in before playing online.';
-                    return;
-                }
-                // StartOnline se encarga de leave+SSE previos internamente
-                partida.StartOnline(api, GROUP, currentUser, currentPassword);
+        updateConfigControls();
+        const opponent = selectOpponent.value; //determina si el oponente es la IA u otro jugador
+        if (opponent === 'player') {
+            //comprobar si el usuario ha iniciado sesión antes de buscar partida online
+            if (!currentUser) {
+                document.querySelector('#mensajes p').innerText =
+                    'You must log in before playing online.';
                 return;
-    }
+            }
+            partida.StartOnline(api, GROUP, currentUser, currentPassword);
+            return;
+        }
 
         let size = parseInt(selectSize.value); // Convertir el valor del selector de tamaño a número entero
         let level = selectIA.value; // Nivel de dificultad de la IA
@@ -184,6 +249,8 @@ document.addEventListener('DOMContentLoaded', () => {
     btnApply.onclick = Start; // Llama a la función Start al pulsar el botón de aplicar configuración
     btnStart.onclick = Start; // Llama a la función Start al pulsar el botón de iniciar partida
 
-    // Arrancar una partida automática al entrar a la web
+    // Al cargar la página iniciamos siempre en modo local para dibujar el tablero sin entrar solos a cola online
+    selectOpponent.value = 'computer';
+    updateConfigControls();
     Start();
 });
