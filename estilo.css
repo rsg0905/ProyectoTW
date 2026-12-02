@@ -522,6 +522,36 @@ dialog button {
     padding: 8px 20px;
 }
 
+/* ---- Modal de Fin de Partida ---- */
+#game-over-modal h2 {
+    text-align: center;
+}
+
+#game-over-message {
+    text-align: center;
+    font-size: 1.1rem;
+    margin: 20px 0;
+    font-weight: bold;
+}
+
+.game-over-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 20px;
+}
+
+.game-over-actions button {
+    margin-top: 0;
+}
+
+#btn-restart-game {
+    background-color: #2563eb;
+}
+
+#btn-restart-game:hover {
+    background-color: #1d4ed8;
+}
 
 /* ---- Rankings Tables ---- */
 dialog h3 {

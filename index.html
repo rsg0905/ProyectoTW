@@ -28,12 +28,11 @@
         </a>
     </header>
 
-    <!-- Identificación: contiene el formulario de inicio de sesión -->
     <!-- Identificación -->
-    <section id="identification">
+    <div id="identification">
         <p id="user-display">User: Guest</p>
         <button type="button" id="btn-auth">Log in</button>
-    </section>
+    </div>
 
     <!-- Modal de Inicio de Sesión -->
     <dialog id="login-modal">
@@ -177,11 +176,11 @@
 
     <!-- Panel de Fin de Partida -->
     <dialog id="game-over-modal">
-        <h2 style="text-align: center;">Match Finished</h2>
-        <p id="game-over-message" style="text-align: center; font-size: 1.1rem; margin: 20px 0; font-weight: bold;"></p>
-        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 20px;">
-            <button id="btn-restart-game" style="background-color: #2563eb;">Play Again</button>
-            <button id="btn-close-modal">Close</button>
+        <h2>Match Finished</h2>
+        <p id="game-over-message"></p>
+        <div class="game-over-actions">
+            <button type="button" id="btn-restart-game">Play Again</button>
+            <button type="button" id="btn-close-modal" class="btn-secondary">Close</button>
         </div>
     </dialog>
     
