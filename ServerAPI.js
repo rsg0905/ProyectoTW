@@ -2,7 +2,7 @@
  */
 
 class ServerAPI {
-    constructor(baseUrl = 'http://twserver.alunos.dcc.fc.up.pt') {
+    constructor(baseUrl = window.location.origin) {
         this.baseUrl = baseUrl; //dirección base del servidor
         this.eventSource = null; //referencia a la conexión de actualizaciones en tiempo real
     }
@@ -11,7 +11,7 @@ class ServerAPI {
     async post(endpoint, payload) {
         const response = await fetch(`${this.baseUrl}/${endpoint}`, {
             method: 'POST',
-            headers: {
+            headers: {  
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
