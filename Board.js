@@ -54,152 +54,133 @@ class Board {
     }
 
 
-    //DIBUJAR EL TABLERO DE MANERA DINÁMICA: se encarga de crear la estructura visual del tablero y las fichas según el estado actual del juego.
-    //recibe los datos visuales desde la clase juego: checkboxTicked (casilla seleccionada), huffCandidates (fichas soplables) y serverSelected (última jugada online)
+    //DIBUJAR EL TABLERO DE MANERA DINÁMICA: se encarga de crear o actualizar la estructura visual del tablero y las fichas.
+    //reutiliza las casillas existentes si el tamaño no cambia para no perder clics cuando llegan eventos del servidor
     drawBoard(checkboxTicked, huffCandidates, serverSelected = []) {
-        const oldGrid = document.getElementById('tablero-grid'); // Referencia al contenedor CSS de las casillas (intersecciones)
-        const oldSvg = document.getElementById('tablero-lineas'); // Referencia al SVG que dibuja las líneas (vectores que conectan las casillas)
-        if(oldGrid) oldGrid.remove(); // Eliminamos la cuadricula anterior
-        if(oldSvg) oldSvg.remove(); // Eliminamos el SVG anterior
-
-        // 1. Crear el contenedor CSS de las casillas (las intersecciones) adaptado al tamaño actual del tablero
-        //cada celda tiene un tamaño fijo de 60px
-        const grid = document.createElement('div'); // Contenedor CSS para las casillas
-        grid.id = 'tablero-grid'; // Identificador del contenedor
-        grid.style.gridTemplateColumns = `repeat(${this.size}, 60px)`; // Definimos el número de columnas y su tamaño fijo
-        grid.style.gridTemplateRows = `repeat(${this.size}, 60px)`;  // Definimos el número de filas y su tamaño fijo
-        
-        // 2. Crear el SVG para dibujar las líneas (dibuja vectores que conectan las casillas)
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.id = "tablero-lineas";
-        
-        // Tamaño total en pixeles del SVG basado en el número de celdas * 60px
+        let grid = document.getElementById('tablero-grid'); // contenedor CSS de las casillas
+        let svg = document.getElementById('tablero-lineas'); // SVG que dibuja las líneas del tablero
         const totalDimension = this.size * 60;
-        
-        // Función auxiliar para dibujar líneas en el SVG
-        function crearLinea(x1, y1, x2, y2) {
-            const linea = document.createElementNS("http://www.w3.org/2000/svg", "line");
-            linea.setAttribute("x1", x1); // Coordenada X inicial
-            linea.setAttribute("y1", y1); // Coordenada Y inicial
-            linea.setAttribute("x2", x2); // Coordenada X final
-            linea.setAttribute("y2", y2); // Coordenada Y final
-            linea.setAttribute("stroke", "#888"); // Color de la línea
-            linea.setAttribute("stroke-width", "3"); // Grosor de la línea
-            svg.appendChild(linea); // Agrega la línea al SVG
-        }
+        const needsRebuild = !grid || grid.children.length !== this.size * this.size;
 
-        // Centro geométrico de la primera y última celda para alinear las líneas
-        const offset = 30; // La mitad de 60px (centro de la casilla)
-        const maxOffset = totalDimension - 30; // La mitad de 60px desde el borde (centro de la última casilla)
+        if (needsRebuild) {
+            if (grid) grid.remove();
+            if (svg) svg.remove();
 
-        // Dibujar las líneas rectas (horizontales y verticales)
-        //se repite tantas veces como el tamaño del tablero para crear todas las líneas necesarias
-        //(5 VECES SI ES UN TABLERO 5X5)
-        for(let i = 0; i < this.size; i++) {
+            // 1. Crear el contenedor CSS de las casillas adaptado al tamaño actual (60px por celda)
+            grid = document.createElement('div');
+            grid.id = 'tablero-grid';
+            grid.style.gridTemplateColumns = `repeat(${this.size}, 60px)`;
+            grid.style.gridTemplateRows = `repeat(${this.size}, 60px)`;
 
-            let pos = offset + (i * 60); // Posición de la línea en pixeles (centro de la casilla)
-            //30 + (0 * 60) = 30
-            //30 + (1 * 60) = 90...
+            // 2. Crear el SVG para dibujar las líneas que conectan las casillas
+            svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.id = "tablero-lineas";
 
-            //crearLinea(x1, y1, x2, y2) dibuja una línea desde (x1, y1) hasta (x2, y2)
-            crearLinea(offset, pos, maxOffset, pos); // Horizontal -  crearLinea(30, pos, 370, pos)
-            crearLinea(pos, offset, pos, maxOffset); // Vertical - crearLinea(pos, 30, pos, 370)   
-        }
+            function crearLinea(x1, y1, x2, y2) {
+                const linea = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                linea.setAttribute("x1", x1);
+                linea.setAttribute("y1", y1);
+                linea.setAttribute("x2", x2);
+                linea.setAttribute("y2", y2);
+                linea.setAttribute("stroke", "#888");
+                linea.setAttribute("stroke-width", "3");
+                svg.appendChild(linea);
+            }
 
-        // Dibujar las líneas diagonales correctamente (solo desde nodos pares)
-        for(let row = 0; row < this.size; row++) { //recorrer filas
-            for(let col = 0; col < this.size; col++) { //recorrer columnas
+            const offset = 30; // centro de la primera casilla
+            const maxOffset = totalDimension - 30; // centro de la última casilla
 
-                //solo las casillas (row + col) pares tienen diagonales
-                if ((row + col) % 2 === 0) {
-                    let cx1 = offset + (col * 60);
-                    let cy1 = offset + (row * 60);
-                    
-                    // Diagonal hacia abajo-derecha. 
-                    //comprobamos que no estamos en la última fila ni en la última columna para no dibujar fuera del tablero
-                    if (row + 1 < this.size && col + 1 < this.size) {
-                        let cx2 = offset + ((col + 1) * 60);
-                        let cy2 = offset + ((row + 1) * 60);
-                        crearLinea(cx1, cy1, cx2, cy2);
+            // Dibujar líneas horizontales y verticales
+            for (let i = 0; i < this.size; i++) {
+                let pos = offset + (i * 60);
+                crearLinea(offset, pos, maxOffset, pos);
+                crearLinea(pos, offset, pos, maxOffset);
+            }
+
+            // Dibujar líneas diagonales (solo desde nodos cuya suma fila+columna es par)
+            for (let row = 0; row < this.size; row++) {
+                for (let col = 0; col < this.size; col++) {
+                    if ((row + col) % 2 === 0) {
+                        let cx1 = offset + (col * 60);
+                        let cy1 = offset + (row * 60);
+
+                        if (row + 1 < this.size && col + 1 < this.size) {
+                            crearLinea(cx1, cy1, offset + ((col + 1) * 60), offset + ((row + 1) * 60));
+                        }
+                        if (row + 1 < this.size && col - 1 >= 0) {
+                            crearLinea(cx1, cy1, offset + ((col - 1) * 60), offset + ((row + 1) * 60));
+                        }
                     }
-                    // Diagonal hacia abajo-izquierda. 
-                    //comprobamos que no estamos en la última fila ni en la primera columna para no dibujar fuera del tablero
-                    if (row + 1 < this.size && col - 1 >= 0) {
-                        let cx2 = offset + ((col - 1) * 60);
-                        let cy2 = offset + ((row + 1) * 60);
-                        crearLinea(cx1, cy1, cx2, cy2);
-                    }   
                 }
+            }
+
+            // Añadir el SVG y el Grid al DOM (el SVG queda detrás y el Grid encima por z-index)
+            this.containerHTML.appendChild(svg);
+            this.containerHTML.appendChild(grid);
+
+            for (let i = 0; i < this.size * this.size; i++) {
+                const box = document.createElement('div');
+                box.classList.add('box');
+                grid.appendChild(box);
             }
         }
 
-        // Añadir el SVG y el Grid al DOM: 
-        this.containerHTML.appendChild(svg);
-        this.containerHTML.appendChild(grid);
-        /**El orden importa pq la superposición se controla con CSS: El SVG, q tiene position:absolute debe estar detrás del Grid, 
-         * q tiene z-index: 2. Por eso las líneas se dibujan primero y luego se dibujan las casillas interactivas encima.
-        */
-
-        //Crear o actualizar el canvas de animaciones de fichas 
+        // Crear o actualizar el canvas de animaciones de fichas
         let canvas = document.getElementById('tablero-canvas');
-        if(!canvas){
+        if (!canvas) {
             canvas = document.createElement('canvas');
             canvas.id = 'tablero-canvas';
             this.containerHTML.appendChild(canvas);
         }
 
-        if(canvas.width !== totalDimension || canvas.height !== totalDimension) {
+        if (canvas.width !== totalDimension || canvas.height !== totalDimension) {
             canvas.width = totalDimension;
             canvas.height = totalDimension;
         }
 
-        // 3. Dibujar las casillas interactivas y las fichas. 
-        for(let row = 0; row < this.size; row++){ //recorrer la matriz de arriba abajo y de izquierda a derecha
-            for(let col = 0; col < this.size; col++) { 
-                //se crea un div por casilla y se le da la clase box para que tenga el estilo de casilla (intersección) definido en CSS
-                const box = document.createElement('div'); 
-                box.classList.add('box'); 
+        // 3. Actualizar el estado visual de cada casilla y sus fichas sin destruir los nodos .box
+        for (let row = 0; row < this.size; row++) {
+            for (let col = 0; col < this.size; col++) {
+                const box = grid.children[row * this.size + col];
+                box.className = 'box';
+                box.style.backgroundColor = '';
+                box.style.borderRadius = '';
 
-                const value = this.state[row][col]; //lo que hay en la casilla: 0 = vacía, 1 = ficha roja, 2 = ficha azul
+                const value = this.state[row][col]; // 0 = vacía, 1 = ficha roja, 2 = ficha azul
+                let piece = box.firstChild;
 
-                //si hay una ficha se crea un div dentro de la casilla con la clase correspondiente para que se vea como ficha (roja o azul) según el valor de la casilla
-                if(value === 1) {
-                    const piece = document.createElement('div'); 
-                    piece.classList.add('red-piece'); 
-                    box.appendChild(piece);
+                if (value === 0) {
+                    if (piece) box.innerHTML = '';
+                } else {
+                    const desiredClass = value === 1 ? 'red-piece' : 'blue-piece';
+                    if (!piece) {
+                        piece = document.createElement('div');
+                        piece.className = desiredClass;
+                        box.appendChild(piece);
+                    } else if (!piece.classList.contains(desiredClass)) {
+                        piece.className = desiredClass;
+                    }
 
-                } else if(value === 2) {
-                    const piece = document.createElement('div');
-                    piece.classList.add('blue-piece');
-                    box.appendChild(piece);
+                    // si una pieza está viajando hacia esta casilla en el canvas, ocultamos la del DOM hasta que llegue
+                    const isMovingHere = this.animations.some(a => a.type === 'move' && a.toR === row && a.toC === col);
+                    piece.style.opacity = isMovingHere ? '0' : '1';
                 }
 
-                //si una pieza está viajando (animación en curso) hacia esta casilla, ocultamos la del DOM  hasta que llegue
-                const isMovingHere = this.animations.some(a => a.type === 'move' && a.toR === row && a.toC === col);
-                if(isMovingHere && box.firstChild) {
-                    box.firstChild.style.opacity = '0'; // Oculta la ficha mientras se anima
-                }
-
-                // Si esta casilla contiene una pieza del oponente que puede ser soplada,
-                // le añadimos la clase 'huffable' para resaltarla visualmente (borde amarillo vía CSS).
-                //huffCadidates es la lista de posicones {row, col} de las piezas que pueden ser sopladas.
+                // resaltar piezas rivales que pueden ser sopladas
                 if (huffCandidates && huffCandidates.some(p => p.row === row && p.col === col)) {
-                    //la casilla recibe la clase huffable para que se vea resaltada con un borde amarillo (definido en CSS)
                     box.classList.add('huffable');
-                    /**En el CSS, .huffable .red-piece, .huffable .blue-piece pone un borde amarillo y un brillo a la ficha de dentro. */
                 }
 
-                //resaltar las casillas implicadas en la jugada recibida del servidor (modo online)
-                if(serverSelected && serverSelected.some(pos => pos.row === row && (pos.column === col || pos.col === col))) {
+                // resaltar las casillas implicadas en la jugada del modo online
+                if (serverSelected && serverSelected.some(pos => pos.row === row && (pos.column === col || pos.col === col))) {
                     box.classList.add('server-selected');
                 }
 
-                //Resaltar la casilla seleccionada 
-                if(checkboxTicked && checkboxTicked.row === row && checkboxTicked.col === col){
-                    box.style.backgroundColor = 'rgba(255,255,0,0.5)'; 
-                    box.style.borderRadius = '50%'; 
+                // resaltar casilla seleccionada en modo local
+                if (checkboxTicked && checkboxTicked.row === row && checkboxTicked.col === col) {
+                    box.style.backgroundColor = 'rgba(255,255,0,0.5)';
+                    box.style.borderRadius = '50%';
                 }
-                grid.appendChild(box);  //colocamos la casilla en el contenedor CSS del tablero (grid)
             }
         }
     }

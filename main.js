@@ -116,6 +116,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         //si había una partida o búsqueda online en curso, abandonarla y cerrar la conexión
         if (wasOnline && partida.onlineGameId) {
+            if (partida.waitingOpponent && !partida.cancelRecorded) {
+                partida.recordCancelledSearch(GROUP, currentUser);
+                partida.cancelRecorded = true;
+            }
             try {
                 await api.leave(currentUser, currentPassword, partida.onlineGameId);
             } catch (err) {
@@ -170,7 +174,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const data = await api.ranking(GROUP);
-            const list = Array.isArray(data.ranking) ? data.ranking : [];
+            const rawList = Array.isArray(data.ranking) ? data.ranking : [];
+
+            //descontar búsquedas sin rival canceladas (el servidor suma +1 a games al hacer leave en espera)
+            const list = rawList
+                .map(entry => {
+                    const cancelled = partida.getCancelledSearches(GROUP, entry.nick);
+                    const adjustedGames = Math.max(entry.victories, entry.games - cancelled);
+                    return {
+                        nick: entry.nick,
+                        games: adjustedGames,
+                        victories: entry.victories
+                    };
+                })
+                .filter(entry => entry.games > 0);
 
             if (list.length === 0) {
                 onlineRankingsStatus.innerText = 'No online matches recorded for this group yet.';
@@ -223,7 +240,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnDraw.onclick = () => partida.proposeDraw(); // Llama al método de proponer empate en la partida
     btnPass.onclick = () => partida.skipTurn(); // Llama al método de pasar turno en la partida
-    btnGiveUp.onclick = () => partida.giveUp(); // Llama al método de rendirse en la partida
+    btnGiveUp.onclick = () => {
+        //evitar sumar derrota local contra la IA si el selector ya está puesto en modo online sin partida activa
+        if (selectOpponent.value === 'player' && partida.mode !== 'player') {
+            return;
+        }
+        partida.giveUp();
+    };
+
+    // Aplicar ajustes sin entrar automáticamente a cola online hasta pulsar Start Game
+    function ApplySettings() {
+        updateConfigControls();
+        if (selectOpponent.value === 'player') {
+            partida.prepareOnlineBoard();
+            return;
+        }
+        Start();
+    }
 
     // 4. Arrancar partida según la configuración seleccionada
     function Start() {
@@ -232,6 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (opponent === 'player') {
             //comprobar si el usuario ha iniciado sesión antes de buscar partida online
             if (!currentUser) {
+                partida.prepareOnlineBoard();
                 document.querySelector('#mensajes p').innerText =
                     'You must log in before playing online.';
                 return;
@@ -246,8 +280,8 @@ document.addEventListener('DOMContentLoaded', () => {
         partida.Start(size, level, firstPlayer); // Iniciar la partida (Game) con los parámetros seleccionados
     }
 
-    btnApply.onclick = Start; // Llama a la función Start al pulsar el botón de aplicar configuración
-    btnStart.onclick = Start; // Llama a la función Start al pulsar el botón de iniciar partida
+    btnApply.onclick = ApplySettings; // Aplica la configuración (en online no lanza búsqueda hasta pulsar Start Game)
+    btnStart.onclick = Start; // Inicia la partida con la configuración actual
 
     // Al cargar la página iniciamos siempre en modo local para dibujar el tablero sin entrar solos a cola online
     selectOpponent.value = 'computer';
