@@ -176,10 +176,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await api.ranking(GROUP);
             const rawList = Array.isArray(data.ranking) ? data.ranking : [];
 
-            //descontar búsquedas sin rival canceladas (el servidor suma +1 a games al hacer leave en espera)
+            //descontar búsquedas canceladas solo si se usara el servidor antiguo de la fase 2 (nuestro servidor en :8105 ya no las cuenta)
+            const isOwnNodeServer = api.baseUrl.includes(':8105');
             const list = rawList
                 .map(entry => {
-                    const cancelled = partida.getCancelledSearches(GROUP, entry.nick);
+                    const cancelled = isOwnNodeServer ? 0 : partida.getCancelledSearches(GROUP, entry.nick);
                     const adjustedGames = Math.max(entry.victories, entry.games - cancelled);
                     return {
                         nick: entry.nick,

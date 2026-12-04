@@ -2,7 +2,20 @@
  */
 
 class ServerAPI {
-    constructor(baseUrl = 'http://twserver.alunos.dcc.fc.up.pt') {
+    constructor(baseUrl) {
+        if (!baseUrl) {
+            const loc = typeof window !== 'undefined' ? window.location : null;
+            if (loc && loc.port === '8105') {
+                // abierto directamente desde nuestro servidor Node (localhost:8105 o twserver:8105)
+                baseUrl = loc.origin;
+            } else if (loc && (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1')) {
+                // abierto con Live Server en local: redirigir las peticiones al Node local en 8105
+                baseUrl = 'http://localhost:8105';
+            } else {
+                // abierto desde archivo suelto (.zip de entrega): apuntar al servidor del grupo en twserver
+                baseUrl = 'http://twserver.alunos.dcc.fc.up.pt:8105';
+            }
+        }
         this.baseUrl = baseUrl; //dirección base del servidor
         this.eventSource = null; //referencia a la conexión de actualizaciones en tiempo real
     }
@@ -11,7 +24,7 @@ class ServerAPI {
     async post(endpoint, payload) {
         const response = await fetch(`${this.baseUrl}/${endpoint}`, {
             method: 'POST',
-            headers: {
+            headers: {  
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify(payload)
