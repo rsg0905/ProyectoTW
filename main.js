@@ -1,5 +1,4 @@
 /**Archivo de inicialización que arranca la aplicación. Se encarga de gestionar la configuración inicial y los eventos de la interfaz. */
-
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Instanciar la partida y el cliente del servidor
     const partida = new Game();
@@ -21,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const inputNick = document.getElementById('input-nick');
     const inputPassword = document.getElementById('input-password');
     const btnCancelLogin = document.getElementById('btn-cancel-login');
+    const loginError = document.getElementById('login-error');
 
     const logoutModal = document.getElementById('logout-modal');
     const btnConfirmLogout = document.getElementById('btn-confirm-logout');
@@ -61,8 +61,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     selectOpponent.addEventListener('change', updateConfigControls);
 
+    function clearLoginError() {
+        if (!loginError) return;
+        loginError.innerText = '';
+        loginError.hidden = true;
+    }
+
+    // Ocultar el aviso rojo al volver a escribir
+    inputNick.addEventListener('input', clearLoginError);
+    inputPassword.addEventListener('input', clearLoginError);
+
     btnAuth.addEventListener('click', () => {
         if (!currentUser) {
+            clearLoginError();
             loginModal.showModal();
         } else {
             logoutModal.showModal();
@@ -72,12 +83,19 @@ document.addEventListener('DOMContentLoaded', () => {
     // Enviar formulario de Login
     loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        clearLoginError();
+
         const nick = inputNick.value.trim();
         const password = inputPassword.value;
-        //Advertencia si se dejan los campos vacíos
+
+        // Advertencia si se dejan los campos vacíos
         if (!nick || !password) {
-            document.querySelector('#mensajes p').innerText =
-                'Please input a username and password.';
+            const msg = 'Please input a username and password.';
+            if (loginError) {
+                loginError.innerText = msg;
+                loginError.hidden = false;
+            }
+            document.querySelector('#mensajes p').innerText = msg;
             return;
         }
 
@@ -85,10 +103,19 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             await api.register(nick, password);
 
-        } catch (err){
-            document.querySelector('#mensajes p').innerText =
-            `Login error: ${err.message}`;
-             return;
+        } catch (err) {
+            const errorText = err.message.includes('different password')
+                ? 'Incorrect password for this username.'
+                : `Login error: ${err.message}`;
+
+            if (loginError) {
+                loginError.innerText = errorText;
+                loginError.hidden = false;
+            }
+            inputPassword.value = '';
+            inputPassword.focus();
+            document.querySelector('#mensajes p').innerText = errorText;
+            return;
         }
 
         //Se guardan las credenciales en sesión y se pasa a la vista 'conectado'
@@ -101,12 +128,14 @@ document.addEventListener('DOMContentLoaded', () => {
         btnAuth.classList.add('btn-danger');
 
         loginForm.reset();
+        clearLoginError();
         loginModal.close();
         document.querySelector('#mensajes p').innerText = `Welcome, ${nick}!`; //Muestra un mensaje de bienvenida con el nick
     });
 
     btnCancelLogin.addEventListener('click', () => {
         loginForm.reset();
+        clearLoginError();
         loginModal.close();
     });
 

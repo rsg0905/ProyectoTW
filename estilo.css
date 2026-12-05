@@ -179,6 +179,21 @@ body {
     box-shadow: 0 0 0 3px rgba(20, 95, 140, 0.15);
 }
 
+#login-error {
+    margin: 12px 0 0 0;
+    padding: 8px 10px;
+    background-color: #fef2f2;
+    color: #b30000;
+    border: 1px solid #f5c2c7;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+#login-error[hidden] {
+    display: none;
+}
+
 .modal-actions {
     display: flex;
     justify-content: flex-end;
