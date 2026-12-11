@@ -791,6 +791,7 @@ class Game {
 
 
     //procesa los mensajes que llegan del servidor mediante Server-Sent Events (update)
+   //procesa los mensajes que llegan del servidor mediante Server-Sent Events (update)
     handleServerUpdate(data) {
         if (data.error) {
             this.displayMessages.innerText = `Server error: ${data.error}`;
@@ -810,6 +811,8 @@ class Game {
             this.onlineLastClicked = null;
             this.onlineCaptureChain = [];
             this.onlineAlreadyAnimated = false;
+            this.huffCandidates = [];
+            this.serverSelected = [];
             if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
 
             let msg = '';
@@ -842,11 +845,13 @@ class Game {
             this.myColor = data.players[this.nick] || this.myColor; 
         }
 
+        const prevTurn = this.onlineTurn;
         if (data.turn) {
             this.onlineTurn = data.turn;
             if (data.turn !== this.nick) {
                 this.onlineCaptureChain = [];
                 this.onlineLastClicked = null;
+                this.huffCandidates = [];
             }
         }
 
@@ -858,19 +863,36 @@ class Game {
             return;
         }
 
-        //actualizar matriz de piezas y animar cambios en el canvas
+        //actualizar matriz de piezas, detectar piezas soplables del rival y animar cambios en el canvas
         if (data.pieces) {
             const prevState = this.board.state.map(r => [...r]);
+            const myPlayer = this.myColor === 'Red' ? 1 : 2;
+            const rivalPlayer = myPlayer === 1 ? 2 : 1;
+
+            // Comprobar si el rival tenía capturas disponibles ANTES de aplicar el nuevo tablero
+            const rivalHadCapture = (prevState.length === this.board.size)
+                ? this.board.compulsoryCaptureExists(rivalPlayer)
+                : false;
+            const rivalCapturingPieces = rivalHadCapture
+                ? this.board.getCapturingPieces(rivalPlayer)
+                : [];
+
             this.board.setStateFromServer(data.pieces);
 
-            if (!this.onlineAlreadyAnimated && prevState.length === this.board.size) {
+            if (prevState.length === this.board.size) {
                 let movedFrom = null;
                 let movedTo = null;
                 let movedPlayer = 0;
+                let myPiecesBefore = 0;
+                let myPiecesAfter = 0;
+                let boardChanged = false;
 
-                //detectar casilla de destino donde ha aparecido una ficha nueva
                 for (let r = 0; r < this.board.size; r++) {
                     for (let c = 0; c < this.board.size; c++) {
+                        if (prevState[r][c] !== this.board.state[r][c]) boardChanged = true;
+                        if (prevState[r][c] === myPlayer) myPiecesBefore++;
+                        if (this.board.state[r][c] === myPlayer) myPiecesAfter++;
+
                         if (prevState[r][c] === 0 && this.board.state[r][c] !== 0) {
                             movedTo = { row: r, col: c };
                             movedPlayer = this.board.state[r][c];
@@ -878,38 +900,72 @@ class Game {
                     }
                 }
 
-                //detectar casilla de origen de ese mismo color y fichas capturadas del rival
                 for (let r = 0; r < this.board.size; r++) {
                     for (let c = 0; c < this.board.size; c++) {
                         if (prevState[r][c] !== 0 && this.board.state[r][c] === 0) {
                             if (movedPlayer && prevState[r][c] === movedPlayer && !movedFrom) {
                                 movedFrom = { row: r, col: c };
-                            } else {
+                            } else if (!this.onlineAlreadyAnimated) {
                                 this.board.animateRemoval(r, c, prevState[r][c]);
                             }
                         }
                     }
                 }
 
-                if (movedFrom && movedTo && movedPlayer) {
+                if (!this.onlineAlreadyAnimated && movedFrom && movedTo && movedPlayer) {
                     this.board.animateMove(movedFrom.row, movedFrom.col, movedTo.row, movedTo.col, movedPlayer);
+                }
+
+                // Calcular piezas soplables cuando el rival acaba de terminar su turno
+                if (prevTurn && prevTurn !== this.nick && this.onlineTurn === this.nick) {
+                    this.huffCandidates = [];
+                    if (myPiecesAfter === myPiecesBefore && rivalHadCapture) {
+                        // Caso 1: el rival tenía captura obligatoria pero hizo un movimiento normal
+                        this.huffCandidates = rivalCapturingPieces.map(p =>
+                            (movedFrom && p.row === movedFrom.row && p.col === movedFrom.col && movedTo)
+                                ? { row: movedTo.row, col: movedTo.col }
+                                : p
+                        );
+                    } else if (myPiecesAfter < myPiecesBefore) {
+                        // Caso 2: el rival capturó pero se detuvo pudiendo encadenar otro salto
+                        const visitedChain = Array.isArray(data.selected) ? data.selected : [];
+                        const lastStep = visitedChain.length > 0
+                            ? { row: visitedChain[visitedChain.length - 1].row, col: visitedChain[visitedChain.length - 1].column }
+                            : movedTo;
+
+                        if (lastStep) {
+                            const jumps = [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [-2, 2], [2, -2], [2, 2]];
+                            for (const [jr, jc] of jumps) {
+                                const destR = lastStep.row + jr;
+                                const destC = lastStep.col + jc;
+                                if (destR >= 0 && destR < this.board.size && destC >= 0 && destC < this.board.size) {
+                                    const alreadyVisited = visitedChain.some(pos => pos.row === destR && pos.column === destC);
+                                    if (!alreadyVisited && this.board.state[destR][destC] === 0 &&
+                                        this.board.validateCapture(lastStep.row, lastStep.col, destR, destC, rivalPlayer)) {
+                                        this.huffCandidates = [{ row: lastStep.row, col: lastStep.col }];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (prevTurn === this.nick && boardChanged) {
+                    // Limpiar pista amarilla tras ejecutar el soplo o mover
+                    this.huffCandidates = [];
                 }
             }
             this.onlineAlreadyAnimated = false;
         }
 
-        //guardar casillas implicadas en el último movimiento para resaltarlas en el tablero
-        this.serverSelected = []; 
-
-        if (Array.isArray(data.selected)) {
-            this.serverSelected = [...data.selected];
-        }
-
-        if (data.position && Array.isArray(data.selected) && data.selected.length > 0) {
-            const exists = this.serverSelected.some(
-                pos => pos.row === data.position.row && pos.column === data.position.column
-            ); 
-            if (!exists) this.serverSelected.push(data.position);
+        // Resaltar solo la ficha seleccionada mientras es nuestro turno; limpiar al cambiar de turno
+        this.serverSelected = [];
+        if (this.onlineTurn === this.nick) {
+            if (this.onlineCaptureChain.length > 0) {
+                const head = this.onlineCaptureChain[this.onlineCaptureChain.length - 1];
+                this.serverSelected = [{ row: head.row, column: head.col }];
+            } else if (this.onlineLastClicked) {
+                this.serverSelected = [{ row: this.onlineLastClicked.row, column: this.onlineLastClicked.col }];
+            }
         }
 
         //gestionar avisos cuando alguno de los jugadores propone empate
@@ -925,9 +981,11 @@ class Game {
             if (this.btnDraw) this.btnDraw.innerText = 'Propose a draw';
         }
 
-        //mostrar en el panel de mensajes nuestro color y de quién es el turno
+        //mostrar en el panel de mensajes nuestro color, turno y aviso de soplo si aplica
         if (this.onlineTurn) {
-            if (this.onlineTurn === this.nick && this.onlineLastClicked) {
+            if (this.onlineTurn === this.nick && this.huffCandidates.length > 0 && !this.onlineLastClicked) {
+                this.displayMessages.innerText = `Opponent missed a capture! Click its highlighted piece to huff it.${drawMsg}`;
+            } else if (this.onlineTurn === this.nick && this.onlineLastClicked) {
                 this.displayMessages.innerText = `Piece selected (${this.myColor}). Tap the destination.${drawMsg}`;
             } else {
                 const turnText = this.onlineTurn === this.nick 

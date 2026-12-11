@@ -6,15 +6,20 @@ class ServerAPI {
         if (!baseUrl) {
             const loc = typeof window !== 'undefined' ? window.location : null;
             if (loc && loc.port === '8105') {
-                // abierto directamente desde nuestro servidor Node (localhost:8105 o twserver:8105)
+                // Funciona tanto en http://localhost:8105 como en http://twserver.alunos.dcc.fc.up.pt:8105
                 baseUrl = loc.origin;
-            } else if (loc && (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1')) {
-                // abierto con Live Server en local: redirigir las peticiones al Node local en 8105
-                baseUrl = 'http://localhost:8105';
             } else {
-                // abierto desde archivo suelto (.zip de entrega): apuntar al servidor del grupo en twserver
+                // Cualquier apertura externa del .zip apunta al servidor desplegado
                 baseUrl = 'http://twserver.alunos.dcc.fc.up.pt:8105';
             }
+
+            /**if (loc && loc.port === '8105') {
+                baseUrl = loc.origin;
+            } else if (loc && (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1')) {
+                baseUrl = 'http://localhost:8105';
+            } else {
+                baseUrl = 'http://twserver.alunos.dcc.fc.up.pt:8105';
+            } */
         }
         this.baseUrl = baseUrl; //dirección base del servidor
         this.eventSource = null; //referencia a la conexión de actualizaciones en tiempo real
