@@ -4,6 +4,7 @@
 
 Built entirely with **Vanilla HTML5, CSS3, Object-Oriented JavaScript, and native Node.js modules** (`http`, `fs`, `path`, `crypto`), the project runs without external frameworks or third-party dependencies.
 
+* **Institution:** Faculdade de Ciências da Universidade do Porto
 * **Course:** Web Technologies (*Tecnologías Web*) — Group 5
 * **Production Server:** `http://twserver.alunos.dcc.fc.up.pt:8105`
 
