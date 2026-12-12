@@ -1,67 +1,96 @@
-# Alquerque Web Game
+# Alquerque Web
 
-A modern, web-based implementation of the classic Alquerque board game, built as a Single-Page Application (SPA). This project was developed as part of a Web Technologies university course, focusing on pure, framework-free web development.
+**Alquerque Web** (`THINK · MOVE · WIN.`) is a full-stack Single-Page Application (SPA) implementation of the classic strategy board game Alquerque. It supports local single-player matches against a configurable AI as well as real-time distributed multiplayer powered by a custom Node.js server.
 
-## 📌 Project Overview
+Built entirely with **Vanilla HTML5, CSS3, Object-Oriented JavaScript, and native Node.js modules** (`http`, `fs`, `path`, `crypto`), the project runs without external frameworks or third-party dependencies.
 
-Alquerque is a two-player strategy board game that is considered the ancestor of Checkers (Draughts). This application brings the game to the browser, featuring dynamic board generation, strict adherence to classic rules, and a built-in Artificial Intelligence (AI) opponent. 
+* **Course:** Web Technologies (*Tecnologías Web*) — Group 5
+* **Production Server:** `http://twserver.alunos.dcc.fc.up.pt:8105`
 
-The project strictly uses **Vanilla Web Technologies** (HTML, CSS, and JavaScript) without reliance on external libraries or frameworks.
+---
 
-## ✨ Features
+## Key Features
 
-- **Single-Page Application (SPA):** Seamless navigation between the game board, settings, instructions, and leaderboards without reloading the page.
-- **Dynamic Board Generation:** The board is generated dynamically via the DOM using JavaScript. Players can choose between different board sizes (e.g., 2x2, 3x3, 4x4, 5x5).
-- **Classic Rules Engine:**
-  - Validates diagonal, horizontal, and vertical movements (no moving backwards to the starting row).
-  - Enforces mandatory captures.
-  - Supports multiple sequential jumps in a single turn.
-  - Implements the **"Huffing" (Soplo) rule**: Automatically penalizes and removes a player's piece if they fail to make a mandatory capture.
-- **Client-Side AI:** Play against the computer with varying difficulty levels (Random moves, priority to captures, and optional Minimax algorithm).
-- **Interactive UI Areas:**
-  - Configuration panel (AI level, starting player).
-  - Real-time event messaging (invalid moves, turn indicators, win/loss/draw states).
-  - Scoreboard/Leaderboard for local matches.
-  - Interactive login/identification UI mock-up.
+* **Complete Alquerque Ruleset:** Supports orthogonal and diagonal movement along connected board lines (diagonals enabled where `row + col` is even), forward-only non-capturing moves (horizontal-only on the back row), backward and chained multi-jump captures without revisiting squares, and automatic endgame detection when a player has no pieces or valid moves left.
+* **Huffing Rule (*Regla del Soplo*):** Enforces mandatory captures by flagging pieces that ignore an available jump—or stop a multi-capture sequence early—allowing the opponent to remove ("huff") an offending piece at the start of their turn before making their own move.
+* **Local AI Mode (`3x3` & `5x5`):** Configurable board sizes (`3x3` and `5x5`), starting color selection, and two AI difficulty levels:
+  * *Easy:* Random selection among all valid moves and captures.
+  * *Difficult:* Prioritizes huffing opponent pieces and executing multi-jump captures.
+* **Real-Time Distributed Multiplayer (`5x5`):** Pairs online players via a group matchmaking queue and synchronizes board state, multi-captures, mutual draw proposals (`Propose a draw` / `Accept draw`), forfeits (`Give up`), and 2-minute inactivity timeouts using **Server-Sent Events (SSE)**.
+* **HTML5 `<canvas>` 2D Animations:** Uses a transparent `<canvas>` overlay (`pointer-events: none`) driven by `requestAnimationFrame` at 60 fps with a cubic ease-out curve to animate smooth piece movements and captured/huffed piece fade-outs in both local and online modes.
+* **Client & Server Persistence:**
+  * `localStorage` (`alquerque_local_stats`) preserves local AI win/loss records across browser restarts.
+  * `sessionStorage` maintains active login credentials across page reloads within the current tab.
+  * Node.js `fs` persists registered users (`users.json`) and Top 10 group leaderboards (`ranking.json`) on disk.
+* **Security & Static File Protection:** Hashes passwords with **SHA-256**, generates unique match IDs using **MD5** seeded with timestamps (`Date.now()`), prevents XSS in ranking tables via `createElement`/`innerText`, and blocks public HTTP access to backend source files and JSON storage.
+* **Standards-Compliant Responsive UI:** Two-column CSS Grid layout with responsive media queries (`max-width: 900px`), pure CSS vector logo, and native HTML5 `<dialog>` modals validated with zero W3C HTML5 and CSS3 errors.
 
-## 🛠️ Technologies Used
+---
 
-- **HTML5:** Semantic structure for the SPA areas.
-- **CSS3:** Custom styling, layout management (Grid/Flexbox), and state handling without external CSS frameworks.
-- **Vanilla JavaScript (ES6+):** Game logic, state management, DOM manipulation, and AI algorithms.
+## Project Structure
 
-## 🚀 Getting Started
+```text
+.
+├── index.html        # Single-page semantic HTML5 layout and <dialog> modals
+├── estilo.css        # Responsive CSS Grid layout, board/piece styles, and animations
+├── main.js           # UI initialization, session handling, settings, and ranking modal
+├── Game.js           # Match controller (turn flow, local/online modes, SSE updates)
+├── Board.js          # Board matrix, dynamic DOM + SVG generator, rules, and <canvas> loop
+├── IA.js             # Local AI opponent (Easy & Difficult strategies, chained captures)
+├── ServerAPI.js      # HTTP fetch (POST JSON) and EventSource (GET /update SSE) client
+├── index.js          # Node.js HTTP entry point (port 8105), validation, CORS, static files
+├── gameManager.js    # Matchmaking queues, server-side Alquerque arbiter, SSE, 2-min timer
+├── storage.js        # JSON file persistence (fs), SHA-256 password hashing, MD5 game IDs
+├── users.json        # Auto-generated user credentials store (SHA-256 hashes)
+└── ranking.json      # Auto-generated online match statistics per group
+```
 
-Since this project uses vanilla web technologies and runs entirely on the client side (for Phase 1), no complex local environment setup is required.
+---
 
-1. **Clone the repository:**
+## HTTP & Real-Time SSE API
+
+All `POST` requests exchange JSON payloads (`Content-Type: application/json`), while real-time match updates stream over `GET /update` via Server-Sent Events (`text/event-stream`).
+
+| Method & Endpoint | Payload / Query Parameters | Description | Status Codes |
+| :--- | :--- | :--- | :--- |
+| `POST /register` | `{ nick, password }` | Registers a new player or verifies an existing player's password. | `200`, `400`, `401` |
+| `POST /ranking` | `{ group }` | Returns the Top 10 leaderboard for the group sorted by victories. | `200`, `400` |
+| `POST /join` | `{ group, nick, password }` | Joins or creates a waiting room for the group and returns `{ game }`. | `200`, `400`, `401` |
+| `GET /update` | `?nick=<nick>&game=<id>` | Opens an SSE stream pushing `pieces`, `players`, `turn`, `selected`, `acceptedDraw`, and `winner`. | `200`, `400` |
+| `POST /notify` | `{ nick, password, game, position: { row, column } }` | Validates and executes huffs, selections, moves, and multi-captures on the server. | `200`, `400`, `401` |
+| `POST /draw` | `{ nick, password, game }` | Proposes or accepts a mutual draw at any point during an active match. | `200`, `400`, `401` |
+| `POST /leave` | `{ nick, password, game }` | Cancels matchmaking while waiting or forfeits an active match. | `200`, `400`, `401` |
+
+---
+
+## Getting Started
+
+### Prerequisites
+* **Node.js** (v16+ recommended). No `npm install` is required as only built-in Node.js modules are used.
+
+### Run Locally
+1. Clone the repository and navigate to the project folder:
    ```bash
-   git clone https://github.com/yourusername/ProyectoTW.git
-   ```
-2. **Navigate to the directory:**
-   ```bash
+   git clone git@github.com:rsg0905/ProyectoTW.git
    cd ProyectoTW
    ```
-3. **Run the game:**
-   Simply open the `index.html` file in your preferred modern web browser.
-   *(Alternatively, you can use a local development server like Live Server for VS Code).*
+2. Start the Node.js server:
+   ```bash
+   node index.js
+   ```
+3. Open `http://localhost:8105` in your browser:
+   * **Single-Player (vs. AI):** Choose board size (`3x3` or `5x5`), starting player, and AI level, then click **Start Game**.
+   * **Online Multiplayer:** Open `http://localhost:8105` in two browser windows (e.g., normal + incognito), log in with two different accounts, select **Play against: Another player**, and click **Start Game** in both windows.
 
-## 📖 How to Play
+---
 
-1. The game starts with pieces placed symmetrically, leaving only the center intersection empty.
-2. Players take turns moving a piece to an adjacent empty intersection following the lines.
-3. To capture an opponent's piece, jump over it in a straight line to an empty spot immediately beyond it.
-4. If a capture is possible, you **must** make it. If you fail to do so, the "Huffing" rule applies, and your piece will be removed from the board before your chosen move is executed.
-5. The game ends when a player loses all their pieces, has no valid moves left, or both players agree to a draw.
+## Remote Deployment (`twserver-be`)
 
-## 🗺️ Roadmap (Phase 2)
+To deploy the server on the faculty backend (`twserver-be`) through the SSH jump host and keep it running on port `8105`:
 
-Future updates for the next phases of the course will include:
-- Node.js/Express server backend.
-- Multiplayer matchmaking over the network.
-- Persistent leaderboards stored in a database.
-- Real user authentication and sessions.
-
-## 📝 License
-
-This project was created for educational purposes. Feel free to fork and modify!
+```bash
+scp -J <user>@ssh.alunos.dcc.fc.up.pt index.html estilo.css index.js storage.js gameManager.js ServerAPI.js Board.js IA.js Game.js main.js <user>@twserver-be:proyectoTW
+ssh -J <user>@ssh.alunos.dcc.fc.up.pt <user>@twserver-be
+cd proyectoTW
+nohup node index.js > server.log 2>&1 &
+```
